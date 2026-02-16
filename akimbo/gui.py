@@ -1,21 +1,39 @@
-"""PyQt6 GUI for Akimbo."""
+"""PyQt6 GUI for Akimbo — modern minimal edition."""
 
 import json
 import sys
 
-from PyQt6.QtCore import QThread, pyqtSignal, Qt
-from PyQt6.QtGui import QColor, QFont
+from PyQt6.QtCore import (
+    QEasingCurve,
+    QPropertyAnimation,
+    QSequentialAnimationGroup,
+    Qt,
+    QThread,
+    QTimer,
+    pyqtSignal,
+)
+from PyQt6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
 from PyQt6.QtWidgets import (
     QApplication,
+    QGraphicsDropShadowEffect,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QLineEdit,
     QMainWindow,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -34,109 +52,437 @@ from .steam import (
 type MatchResult = tuple[Game, Game, int]
 
 
-# ─── Colors ──────────────────────────────────────────────────────────
+# ─── Palette ─────────────────────────────────────────────────────────
+# Qt rgba() requires integer alpha 0-255, NOT decimal 0.0-1.0.
 
-DARK_BG = "#1e1e2e"
-DARK_SURFACE = "#2a2a3c"
-DARK_BORDER = "#3a3a4c"
-ACCENT = "#89b4fa"
-GREEN = "#a6e3a1"
-YELLOW = "#f9e2af"
-RED = "#f38ba8"
-TEXT = "#cdd6f4"
-TEXT_DIM = "#6c7086"
+BG = "#111117"
+SURFACE = "#19191f"
+SURFACE_2 = "#1f1f27"
+SURFACE_3 = "#26262f"
+BORDER = "rgba(255, 255, 255, 10)"  # ~0.04
+ACCENT = "#7c8aff"
+ACCENT_SOFT = "rgba(124, 138, 255, 20)"  # ~0.08
+ACCENT_SOFTER = "rgba(124, 138, 255, 10)"  # ~0.04
+ACCENT_FOCUS = "rgba(124, 138, 255, 77)"  # ~0.30
+GREEN = "#6ee7a0"
+GREEN_SOFT = "rgba(110, 231, 160, 26)"  # ~0.10
+AMBER = "#fbbf60"
+AMBER_SOFT = "rgba(251, 191, 96, 26)"  # ~0.10
+RED = "#f47272"
+TEXT = "#e2e2ea"
+TEXT_2 = "#9898a8"
+TEXT_3 = "#56566a"
+
+RADIUS_SM = "10px"
+RADIUS_XS = "8px"
+
+FONT_STACK = '"Inter", "SF Pro Display", "Segoe UI", sans-serif'
 
 STYLESHEET = f"""
-    QMainWindow, QWidget {{
-        background-color: {DARK_BG};
+    * {{
+        font-family: {FONT_STACK};
+    }}
+
+    QMainWindow, QWidget#central {{
+        background-color: {BG};
         color: {TEXT};
     }}
-    QTabWidget::pane {{
-        border: 1px solid {DARK_BORDER};
-        border-radius: 6px;
-        background-color: {DARK_SURFACE};
+
+    /* ── Scrollbar ── */
+    QScrollBar:vertical {{
+        background: transparent;
+        width: 6px;
+        margin: 0;
     }}
-    QTabBar::tab {{
-        background-color: {DARK_SURFACE};
-        color: {TEXT_DIM};
-        padding: 10px 20px;
-        border: 1px solid {DARK_BORDER};
-        border-bottom: none;
-        border-top-left-radius: 6px;
-        border-top-right-radius: 6px;
-        margin-right: 2px;
+    QScrollBar::handle:vertical {{
+        background: {SURFACE_3};
+        border-radius: 3px;
+        min-height: 40px;
     }}
-    QTabBar::tab:selected {{
-        background-color: {DARK_BG};
-        color: {ACCENT};
-        border-bottom: 2px solid {ACCENT};
+    QScrollBar::handle:vertical:hover {{
+        background: {TEXT_3};
     }}
+    QScrollBar::add-line:vertical,
+    QScrollBar::sub-line:vertical,
+    QScrollBar::add-page:vertical,
+    QScrollBar::sub-page:vertical {{
+        background: none;
+        height: 0;
+    }}
+    QScrollBar:horizontal {{
+        height: 0;
+    }}
+
+    /* ── Table ── */
     QTableWidget {{
-        background-color: {DARK_SURFACE};
-        alternate-background-color: {DARK_BG};
-        border: 1px solid {DARK_BORDER};
-        border-radius: 6px;
-        gridline-color: {DARK_BORDER};
+        background-color: {SURFACE};
+        alternate-background-color: {SURFACE_2};
+        border: none;
+        border-radius: 14px;
+        gridline-color: transparent;
         color: {TEXT};
-        selection-background-color: {ACCENT};
-        selection-color: {DARK_BG};
+        selection-background-color: {ACCENT_SOFT};
+        selection-color: {TEXT};
+        font-size: 13px;
     }}
     QTableWidget::item {{
-        padding: 6px;
+        padding: 10px 16px;
+        border: none;
+    }}
+    QTableWidget::item:hover {{
+        background-color: {ACCENT_SOFTER};
     }}
     QHeaderView::section {{
-        background-color: {DARK_SURFACE};
-        color: {ACCENT};
-        padding: 8px;
-        border: 1px solid {DARK_BORDER};
-        font-weight: bold;
-    }}
-    QPushButton {{
-        background-color: {ACCENT};
-        color: {DARK_BG};
+        background-color: {SURFACE};
+        color: {TEXT_3};
+        padding: 12px 16px;
         border: none;
-        border-radius: 6px;
-        padding: 10px 24px;
+        border-bottom: 1px solid {BORDER};
         font-weight: bold;
-        font-size: 14px;
+        font-size: 10px;
     }}
-    QPushButton:hover {{
-        background-color: #b4d0fb;
-    }}
-    QPushButton:pressed {{
-        background-color: #6a9ae8;
-    }}
-    QPushButton:disabled {{
-        background-color: {DARK_BORDER};
-        color: {TEXT_DIM};
-    }}
-    QProgressBar {{
-        border: 1px solid {DARK_BORDER};
-        border-radius: 6px;
-        background-color: {DARK_SURFACE};
-        text-align: center;
+
+    /* ── Search ── */
+    QLineEdit#search {{
+        background-color: {SURFACE};
         color: {TEXT};
-        height: 24px;
+        border: 1px solid {BORDER};
+        border-radius: {RADIUS_XS};
+        padding: 10px 16px;
+        font-size: 13px;
+        selection-background-color: {ACCENT_SOFT};
+    }}
+    QLineEdit#search:focus {{
+        border: 1px solid {ACCENT_FOCUS};
+    }}
+
+    /* ── Progress ── */
+    QProgressBar {{
+        border: none;
+        border-radius: 2px;
+        background-color: {SURFACE_2};
+        max-height: 4px;
+        min-height: 4px;
     }}
     QProgressBar::chunk {{
         background-color: {ACCENT};
-        border-radius: 5px;
+        border-radius: 2px;
     }}
+
     QLabel {{
-        color: {TEXT};
+        border: none;
     }}
 """
+
+
+# ─── Utility ─────────────────────────────────────────────────────────
+
+
+def _shadow(
+    parent: QWidget,
+    blur: int = 24,
+    dy: int = 6,
+    opacity: int = 50,
+) -> QGraphicsDropShadowEffect:
+    s = QGraphicsDropShadowEffect(parent)
+    s.setBlurRadius(blur)
+    s.setOffset(0, dy)
+    s.setColor(QColor(0, 0, 0, opacity))
+    return s
+
+
+def _fade_in(widget: QWidget, duration: int = 400, delay: int = 0):
+    effect = QGraphicsOpacityEffect(widget)
+    widget.setGraphicsEffect(effect)
+    anim = QPropertyAnimation(effect, b"opacity", widget)
+    anim.setStartValue(0.0)
+    anim.setEndValue(1.0)
+    anim.setDuration(duration)
+    anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+    if delay:
+        group = QSequentialAnimationGroup(widget)
+        group.addPause(delay)
+        group.addAnimation(anim)
+        group.start()
+    else:
+        anim.start()
+
+
+# ─── Custom Title Bar ───────────────────────────────────────────────
+
+
+class TitleBar(QWidget):
+    """Minimal draggable title bar for a frameless window."""
+
+    def __init__(self, parent: QMainWindow):
+        super().__init__(parent)
+        self.window = parent
+        self._drag_pos = None
+        self.setFixedHeight(48)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(20, 0, 12, 0)
+        layout.setSpacing(8)
+
+        dot = QLabel("●")
+        dot.setStyleSheet(f"color: {ACCENT}; font-size: 10px;")
+        layout.addWidget(dot)
+
+        title = QLabel("Akimbo")
+        title.setStyleSheet(f"color: {TEXT_2}; font-size: 12px; font-weight: bold;")
+        layout.addWidget(title)
+        layout.addStretch()
+
+        for symbol, color, action in [
+            ("─", TEXT_3, self.window.showMinimized),
+            ("□", TEXT_3, self._toggle_max),
+            ("✕", RED, self.window.close),
+        ]:
+            btn = QPushButton(symbol)
+            btn.setFixedSize(32, 32)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(
+                "QPushButton {"
+                f"  background: transparent; color: {color};"
+                "  border: none; border-radius: 6px; font-size: 13px;"
+                "}"
+                "QPushButton:hover {"
+                f"  background: {SURFACE_3};"
+                "}"
+            )
+            btn.clicked.connect(action)
+            layout.addWidget(btn)
+
+    def _toggle_max(self):
+        if self.window.isMaximized():
+            self.window.showNormal()
+        else:
+            self.window.showMaximized()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._drag_pos = e.globalPosition().toPoint() - self.window.pos()
+
+    def mouseMoveEvent(self, e):
+        if self._drag_pos and e.buttons() & Qt.MouseButton.LeftButton:
+            self.window.move(e.globalPosition().toPoint() - self._drag_pos)
+
+    def mouseReleaseEvent(self, e):
+        self._drag_pos = None
+
+    def mouseDoubleClickEvent(self, e):
+        self._toggle_max()
+
+
+# ─── Stat Card ───────────────────────────────────────────────────────
+
+
+class StatCard(QWidget):
+    """Single-metric card with counting animation."""
+
+    def __init__(self, label: str, accent: str = ACCENT):
+        super().__init__()
+        self._accent = accent
+        self._target = 0
+        self._current = 0
+
+        self.setFixedHeight(84)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setGraphicsEffect(_shadow(self, 20, 4, 35))
+
+        vbox = QVBoxLayout(self)
+        vbox.setContentsMargins(20, 16, 20, 16)
+        vbox.setSpacing(4)
+
+        self.val = QLabel("—")
+        self.val.setStyleSheet(f"color: {accent}; font-size: 26px; font-weight: bold;")
+        self.desc = QLabel(label.upper())
+        self.desc.setStyleSheet(f"color: {TEXT_3}; font-size: 10px; font-weight: bold;")
+        vbox.addWidget(self.val)
+        vbox.addWidget(self.desc)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(20)
+        self._timer.timeout.connect(self._tick)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect().toRectF(), 14, 14)
+        p.fillPath(path, QColor(SURFACE))
+        p.end()
+
+    def set_value(self, n: int):
+        self._target = n
+        self._current = 0
+        self._timer.start()
+
+    def _tick(self):
+        step = max(1, (self._target - self._current) // 5)
+        self._current = min(self._current + step, self._target)
+        self.val.setText(f"{self._current:,}")
+        if self._current >= self._target:
+            self._timer.stop()
+
+
+# ─── Segment Control (tab replacement) ──────────────────────────────
+
+
+class SegmentButton(QPushButton):
+    """One button inside the segment control."""
+
+    ACTIVE_STYLE = (
+        "QPushButton {"
+        f"  background: {ACCENT_SOFT}; color: {ACCENT};"
+        f"  border: none; border-radius: {RADIUS_XS};"
+        "  font-size: 12px; font-weight: bold;"
+        "  padding: 0 16px;"
+        "}"
+    )
+
+    INACTIVE_STYLE = (
+        "QPushButton {"
+        f"  background: transparent; color: {TEXT_3};"
+        f"  border: none; border-radius: {RADIUS_XS};"
+        "  font-size: 12px; font-weight: bold;"
+        "  padding: 0 16px;"
+        "}"
+        "QPushButton:hover {"
+        f"  color: {TEXT_2};"
+        f"  background: {ACCENT_SOFTER};"
+        "}"
+    )
+
+    def __init__(self, text: str, index: int):
+        super().__init__(text)
+        self.index = index
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(36)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.mark_active(False)
+
+    def mark_active(self, active: bool):
+        self.setStyleSheet(self.ACTIVE_STYLE if active else self.INACTIVE_STYLE)
+
+
+class SegmentControl(QWidget):
+    """iOS-style segmented control that replaces QTabWidget."""
+
+    changed = pyqtSignal(int)
+
+    def __init__(self, labels: list[str]):
+        super().__init__()
+        self.buttons: list[SegmentButton] = []
+        self.setFixedHeight(44)
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
+
+        for i, text in enumerate(labels):
+            btn = SegmentButton(text, i)
+            btn.clicked.connect(lambda _, idx=i: self._select(idx))
+            layout.addWidget(btn)
+            self.buttons.append(btn)
+
+        self._select(0)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect().toRectF(), 12, 12)
+        p.fillPath(path, QColor(SURFACE))
+        p.end()
+
+    def _select(self, idx: int):
+        for btn in self.buttons:
+            btn.setChecked(btn.index == idx)
+            btn.mark_active(btn.index == idx)
+        self.changed.emit(idx)
+
+    def set_label(self, idx: int, text: str):
+        self.buttons[idx].setText(text)
+        self.buttons[idx].mark_active(self.buttons[idx].isChecked())
+
+
+# ─── Score Pill ──────────────────────────────────────────────────────
+
+
+class ScorePill(QWidget):
+    def __init__(self, score: int):
+        super().__init__()
+        self.setFixedSize(72, 26)
+        if score == 100:
+            self._bg = QColor(110, 231, 160, 26)
+            self._fg = QColor(GREEN)
+            self._text = "EXACT"
+        elif score >= 90:
+            self._bg = QColor(251, 191, 96, 26)
+            self._fg = QColor(AMBER)
+            self._text = f"{score}%"
+        else:
+            self._bg = QColor(124, 138, 255, 20)
+            self._fg = QColor(ACCENT)
+            self._text = f"{score}%"
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect().toRectF(), 13, 13)
+        p.fillPath(path, self._bg)
+
+        font = p.font()
+        font.setPixelSize(11)
+        font.setWeight(QFont.Weight.Bold)
+        p.setFont(font)
+        p.setPen(self._fg)
+        p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self._text)
+        p.end()
+
+
+# ─── Empty State ─────────────────────────────────────────────────────
+
+
+class EmptyState(QWidget):
+    def __init__(
+        self,
+        heading: str = "No data yet",
+        sub: str = "Scan to begin",
+    ):
+        super().__init__()
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setSpacing(8)
+
+        icon = QLabel("◇")
+        icon.setStyleSheet(f"color: {TEXT_3}; font-size: 36px;")
+        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        h = QLabel(heading)
+        h.setStyleSheet(f"color: {TEXT_2}; font-size: 14px; font-weight: bold;")
+        h.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        s = QLabel(sub)
+        s.setStyleSheet(f"color: {TEXT_3}; font-size: 12px;")
+        s.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        layout.addWidget(icon)
+        layout.addWidget(h)
+        layout.addWidget(s)
 
 
 # ─── Worker Thread ───────────────────────────────────────────────────
 
 
 class FetchWorker(QThread):
-    """Runs all fetching + matching off the main thread."""
-
-    progress = pyqtSignal(str)
+    progress = pyqtSignal(str, int)
     finished = pyqtSignal(dict)
     error = pyqtSignal(str)
+    STEPS = 6
 
     def __init__(self, config: AppConfig):
         super().__init__()
@@ -146,31 +492,27 @@ class FetchWorker(QThread):
         try:
             cfg = self.config
 
-            self.progress.emit("Resolving Steam ID...")
+            self.progress.emit("Resolving Steam ID…", 1)
             steam_id = resolve_steam_id(cfg.steam.api_key, cfg.steam.steam_id)
 
-            self.progress.emit("Fetching Steam owned games...")
+            self.progress.emit("Fetching Steam library…", 2)
             s_owned = steam_owned_games(cfg.steam.api_key, steam_id)
 
-            self.progress.emit("Fetching Steam wishlist...")
-            cache_ttl_seconds = cfg.cache.steam_applist_ttl_hours * 3600
-            s_wish = steam_wishlist_games(
-                cfg.steam.api_key,
-                steam_id,
-                cache_ttl_seconds,
-            )
+            self.progress.emit("Fetching Steam wishlist…", 3)
+            ttl = cfg.cache.steam_applist_ttl_hours * 3600
+            s_wish = steam_wishlist_games(cfg.steam.api_key, steam_id, ttl)
 
-            self.progress.emit("Fetching Epic owned games...")
+            self.progress.emit("Fetching Epic library…", 4)
             e_owned = epic_owned()
 
-            self.progress.emit("Fetching Epic wishlist...")
+            self.progress.emit("Fetching Epic wishlist…", 5)
             e_wish = epic_wishlist()
 
-            self.progress.emit("Comparing libraries...")
-            threshold = cfg.matching.threshold
-            owned_dupes = find_matches(s_owned, e_owned, threshold)
-            sw_in_epic = find_matches(s_wish, e_owned, threshold)
-            ew_in_steam = find_matches(e_wish, s_owned, threshold)
+            self.progress.emit("Matching…", 6)
+            t = cfg.matching.threshold
+            owned_dupes = find_matches(s_owned, e_owned, t)
+            sw_in_epic = find_matches(s_wish, e_owned, t)
+            ew_in_steam = find_matches(e_wish, s_owned, t)
 
             self.finished.emit(
                 {
@@ -195,121 +537,237 @@ class AkimboWindow(QMainWindow):
         super().__init__()
         self.config = config
         self.worker = None
-        self.setWindowTitle("Akimbo — Library Comparator")
-        self.setMinimumSize(900, 600)
-        self.resize(1100, 700)
-        self._build_ui()
+        self._data: dict | None = None
 
-    def _build_ui(self):
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setMinimumSize(1000, 660)
+        self.resize(1160, 760)
+        self._build()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(self.rect().toRectF(), 16, 16)
+        p.fillPath(path, QColor(BG))
+        p.setPen(QPen(QColor(255, 255, 255, 10), 1))
+        p.drawPath(path)
+        p.end()
+
+    def _build(self):
         central = QWidget()
+        central.setObjectName("central")
         self.setCentralWidget(central)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(12)
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
 
-        # ── Header ──
-        header_layout = QHBoxLayout()
-        title = QLabel("⚔  Akimbo")
-        title_font = QFont()
-        title_font.setPointSize(22)
-        title_font.setBold(True)
-        title.setFont(title_font)
-        title.setStyleSheet(f"color: {ACCENT};")
+        self.title_bar = TitleBar(self)
+        root.addWidget(self.title_bar)
 
-        subtitle = QLabel("Steam ↔ Epic Library & Wishlist Comparator")
-        subtitle.setStyleSheet(f"color: {TEXT_DIM}; font-size: 13px;")
+        content = QWidget()
+        cl = QVBoxLayout(content)
+        cl.setContentsMargins(28, 8, 28, 24)
+        cl.setSpacing(20)
 
-        header_layout.addWidget(title)
-        header_layout.addWidget(subtitle)
-        header_layout.addStretch()
+        cl.addLayout(self._build_header())
+        cl.addWidget(self._build_progress())
+        cl.addLayout(self._build_stats())
+        cl.addWidget(self._build_body(), stretch=1)
 
-        self.scan_btn = QPushButton("🔍  Scan Libraries")
+        root.addWidget(content, stretch=1)
+
+    def _build_header(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(0)
+
+        col = QVBoxLayout()
+        col.setSpacing(2)
+
+        title = QLabel("Akimbo - Game Library Comparator")
+        title.setStyleSheet(f"color: {TEXT}; font-size: 20px; font-weight: bold;")
+
+        sub = QLabel("Find duplicates across Steam & Epic")
+        sub.setStyleSheet(f"color: {TEXT_3}; font-size: 12px;")
+
+        col.addWidget(title)
+        col.addWidget(sub)
+        row.addLayout(col)
+        row.addStretch()
+
+        self.scan_btn = QPushButton("Scan")
+        self.scan_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.scan_btn.setFixedSize(100, 40)
+        self.scan_btn.setStyleSheet(
+            "QPushButton {"
+            f"  background: {ACCENT}; color: #fff;"
+            f"  border: none; border-radius: {RADIUS_XS};"
+            "  font-size: 13px; font-weight: bold;"
+            "}"
+            "QPushButton:hover {"
+            "  background: #8f9bff;"
+            "}"
+            "QPushButton:pressed {"
+            "  background: #6a76e0;"
+            "}"
+            "QPushButton:disabled {"
+            f"  background: {SURFACE_3}; color: {TEXT_3};"
+            "}"
+        )
         self.scan_btn.clicked.connect(self._start_scan)
-        header_layout.addWidget(self.scan_btn)
+        row.addWidget(self.scan_btn)
 
-        layout.addLayout(header_layout)
+        return row
 
-        # ── Progress ──
+    def _build_progress(self) -> QWidget:
+        w = QWidget()
+        vbox = QVBoxLayout(w)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(6)
+
         self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, 0)  # indeterminate
+        self.progress_bar.setRange(0, FetchWorker.STEPS)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
         self.progress_bar.setVisible(False)
-        layout.addWidget(self.progress_bar)
+        vbox.addWidget(self.progress_bar)
 
-        self.status_label = QLabel("")
-        self.status_label.setStyleSheet(f"color: {TEXT_DIM}; font-size: 12px;")
-        layout.addWidget(self.status_label)
-
-        # ── Stats row ──
-        self.stats_layout = QHBoxLayout()
-        self.stat_labels: dict[str, QLabel] = {}
-        for key, label in [
-            ("steam_owned", "Steam Owned"),
-            ("epic_owned", "Epic Owned"),
-            ("steam_wish", "Steam Wishlist"),
-            ("epic_wish", "Epic Wishlist"),
-        ]:
-            card = self._make_stat_card(label, "—")
-            self.stat_labels[key] = card["value"]
-            self.stats_layout.addWidget(card["widget"])
-        layout.addLayout(self.stats_layout)
-
-        # ── Tabs ──
-        self.tabs = QTabWidget()
-        self.table_dupes = self._make_table(["Steam Title", "Epic Title", "Match"])
-        self.table_sw_epic = self._make_table(["Wishlist Title", "Epic Title", "Match"])
-        self.table_ew_steam = self._make_table(
-            ["Wishlist Title", "Steam Title", "Match"]
+        self.status = QLabel("")
+        self.status.setStyleSheet(
+            f"color: {TEXT_3}; font-size: 11px; font-weight: bold;"
         )
-        self.tabs.addTab(self.table_dupes, "🔁  Owned Duplicates")
-        self.tabs.addTab(self.table_sw_epic, "📋  Steam Wishlist → Epic")
-        self.tabs.addTab(self.table_ew_steam, "📋  Epic Wishlist → Steam")
-        layout.addWidget(self.tabs)
+        vbox.addWidget(self.status)
 
-    def _make_stat_card(self, label: str, value: str) -> dict:
-        widget = QWidget()
-        widget.setStyleSheet(
-            f"background-color: {DARK_SURFACE}; "
-            f"border: 1px solid {DARK_BORDER}; "
-            f"border-radius: 8px;"
+        return w
+
+    def _build_stats(self) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.cards: dict[str, StatCard] = {}
+
+        defs = [
+            ("steam_owned", "Steam Library", ACCENT),
+            ("epic_owned", "Epic Library", "#b4befe"),
+            ("steam_wish", "Steam Wishlist", AMBER),
+            ("epic_wish", "Epic Wishlist", GREEN),
+        ]
+        for key, label, color in defs:
+            card = StatCard(label, color)
+            self.cards[key] = card
+            row.addWidget(card)
+
+        return row
+
+    def _build_body(self) -> QWidget:
+        body = QWidget()
+        vbox = QVBoxLayout(body)
+        vbox.setContentsMargins(0, 0, 0, 0)
+        vbox.setSpacing(12)
+
+        top_row = QHBoxLayout()
+        top_row.setSpacing(12)
+
+        self.segment = SegmentControl(
+            ["Duplicates", "Steam Wishlist → Epic", "Epic Wishlist → Steam"]
         )
-        vbox = QVBoxLayout(widget)
-        vbox.setContentsMargins(16, 12, 16, 12)
+        self.segment.changed.connect(self._on_tab)
+        top_row.addWidget(self.segment, stretch=1)
 
-        lbl = QLabel(label)
-        lbl.setStyleSheet(f"color: {TEXT_DIM}; font-size: 11px; border: none;")
-        lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.search = QLineEdit()
+        self.search.setObjectName("search")
+        self.search.setPlaceholderText("Search…")
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedSize(200, 36)
+        self.search.textChanged.connect(self._on_filter)
+        top_row.addWidget(self.search)
 
-        val = QLabel(value)
-        val.setStyleSheet(
-            f"color: {ACCENT}; font-size: 24px; font-weight: bold; border: none;"
-        )
-        val.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        vbox.addLayout(top_row)
 
-        vbox.addWidget(val)
-        vbox.addWidget(lbl)
-        return {"widget": widget, "value": val}
+        self.stack = QStackedWidget()
+        self.tables: list[QTableWidget] = []
+        self.empties: list[EmptyState] = []
+        self.wrappers: list[QStackedWidget] = []
+
+        headers_list = [
+            ["Steam Title", "Epic Title", "Score"],
+            ["Wishlist Title", "Epic Title", "Score"],
+            ["Wishlist Title", "Steam Title", "Score"],
+        ]
+        empty_texts = [
+            ("No duplicates found", "Shared games appear here"),
+            ("No matches", "Wishlisted → owned matches appear here"),
+            ("No matches", "Wishlisted → owned matches appear here"),
+        ]
+
+        for hdrs, (eh, es) in zip(headers_list, empty_texts):
+            wrapper = QStackedWidget()
+            empty = EmptyState(eh, es)
+            table = self._make_table(hdrs)
+
+            wrapper.addWidget(empty)  # index 0
+            wrapper.addWidget(table)  # index 1
+            wrapper.setCurrentIndex(0)
+
+            self.tables.append(table)
+            self.empties.append(empty)
+            self.wrappers.append(wrapper)
+            self.stack.addWidget(wrapper)
+
+        self.stack.setCurrentIndex(0)
+        vbox.addWidget(self.stack, stretch=1)
+
+        return body
 
     def _make_table(self, headers: list[str]) -> QTableWidget:
-        table = QTableWidget(0, len(headers))
-        table.setHorizontalHeaderLabels(headers)
-        table.setAlternatingRowColors(True)
-        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        table.verticalHeader().setVisible(False)
+        t = QTableWidget(0, len(headers))
+        t.setHorizontalHeaderLabels(headers)
+        t.setAlternatingRowColors(True)
+        t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        t.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        t.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        t.verticalHeader().setVisible(False)
+        t.setShowGrid(False)
+        t.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
-        header = table.horizontalHeader()
+        hdr = t.horizontalHeader()
         for i in range(len(headers) - 1):
-            header.setSectionResizeMode(i, QHeaderView.ResizeMode.Stretch)
-        header.setSectionResizeMode(
-            len(headers) - 1,
-            QHeaderView.ResizeMode.ResizeToContents,
-        )
-        return table
+            hdr.setSectionResizeMode(i, QHeaderView.ResizeMode.Stretch)
+        hdr.setSectionResizeMode(len(headers) - 1, QHeaderView.ResizeMode.Fixed)
+        t.setColumnWidth(len(headers) - 1, 100)
+
+        return t
+
+    # ── Actions ──
+
+    def _on_tab(self, idx: int):
+        self.stack.setCurrentIndex(idx)
+        self._on_filter()
+
+    def _on_filter(self, _: str | None = None):
+        idx = self.stack.currentIndex()
+        table = self.tables[idx]
+        q = self.search.text().strip().lower()
+        for row in range(table.rowCount()):
+            show = True
+            if q:
+                texts = []
+                for col in range(table.columnCount() - 1):
+                    item = table.item(row, col)
+                    if item:
+                        texts.append(item.text().lower())
+                show = any(q in t for t in texts)
+            table.setRowHidden(row, not show)
 
     def _start_scan(self):
         self.scan_btn.setEnabled(False)
+        self.scan_btn.setText("Scanning…")
+        self.progress_bar.setValue(0)
         self.progress_bar.setVisible(True)
-        self.status_label.setText("Starting scan...")
+        self.status.setText("Starting…")
+        self.status.setStyleSheet(
+            f"color: {TEXT_3}; font-size: 11px; font-weight: bold;"
+        )
 
         self.worker = FetchWorker(self.config)
         self.worker.progress.connect(self._on_progress)
@@ -317,70 +775,66 @@ class AkimboWindow(QMainWindow):
         self.worker.error.connect(self._on_error)
         self.worker.start()
 
-    def _on_progress(self, msg: str):
-        self.status_label.setText(msg)
+    def _on_progress(self, msg: str, step: int):
+        self.status.setText(msg)
+        self.progress_bar.setValue(step)
 
     def _on_error(self, msg: str):
         self.progress_bar.setVisible(False)
         self.scan_btn.setEnabled(True)
-        self.status_label.setText(f"❌ Error: {msg}")
-        self.status_label.setStyleSheet(f"color: {RED}; font-size: 12px;")
+        self.scan_btn.setText("Scan")
+        self.status.setText(msg)
+        self.status.setStyleSheet(f"color: {RED}; font-size: 11px; font-weight: bold;")
 
     def _on_finished(self, data: dict):
         self.progress_bar.setVisible(False)
         self.scan_btn.setEnabled(True)
-        self.status_label.setText("✅ Scan complete!")
-        self.status_label.setStyleSheet(f"color: {GREEN}; font-size: 12px;")
-
-        # Update stats
-        self.stat_labels["steam_owned"].setText(str(len(data["steam_owned"])))
-        self.stat_labels["epic_owned"].setText(str(len(data["epic_owned"])))
-        self.stat_labels["steam_wish"].setText(str(len(data["steam_wish"])))
-        self.stat_labels["epic_wish"].setText(str(len(data["epic_wish"])))
-
-        # Update tab labels with counts
-        self.tabs.setTabText(
-            0,
-            f"🔁  Owned Duplicates ({len(data['owned_dupes'])})",
+        self.scan_btn.setText("Scan")
+        self.status.setText("Done")
+        self.status.setStyleSheet(
+            f"color: {GREEN}; font-size: 11px; font-weight: bold;"
         )
-        self.tabs.setTabText(
-            1,
-            f"📋  Steam Wishlist → Epic ({len(data['steam_wish_in_epic'])})",
-        )
-        self.tabs.setTabText(
-            2,
-            f"📋  Epic Wishlist → Steam ({len(data['epic_wish_in_steam'])})",
-        )
+        self._data = data
 
-        # Populate tables
-        self._fill_table(self.table_dupes, data["owned_dupes"])
-        self._fill_table(self.table_sw_epic, data["steam_wish_in_epic"])
-        self._fill_table(self.table_ew_steam, data["epic_wish_in_steam"])
+        for key in (
+            "steam_owned",
+            "epic_owned",
+            "steam_wish",
+            "epic_wish",
+        ):
+            self.cards[key].set_value(len(data[key]))
 
-        # Save JSON if configured
+        lists = [
+            data["owned_dupes"],
+            data["steam_wish_in_epic"],
+            data["epic_wish_in_steam"],
+        ]
+        seg_labels = [
+            "Duplicates",
+            "Steam Wish → Epic",
+            "Epic Wish → Steam",
+        ]
+
+        for i, (matches, base_label) in enumerate(zip(lists, seg_labels)):
+            n = len(matches)
+            self.segment.set_label(i, f"{base_label}  {n}" if n else base_label)
+            self._fill(self.tables[i], matches)
+            self.wrappers[i].setCurrentIndex(1 if n else 0)
+
+        for i, card in enumerate(self.cards.values()):
+            _fade_in(card, 350, i * 60)
+
         if self.config.output.json_out:
             self._save_json(data)
 
-    def _fill_table(
-        self,
-        table: QTableWidget,
-        matches: list[MatchResult],
-    ):
+    def _fill(self, table: QTableWidget, matches: list[MatchResult]):
+        matches = sorted(matches, key=lambda m: -m[2])
         table.setRowCount(len(matches))
         for row, (a, b, score) in enumerate(matches):
-            item_a = QTableWidgetItem(a.title)
-            item_b = QTableWidgetItem(b.title)
-
-            tag = "exact" if score == 100 else f"fuzzy {score}%"
-            item_score = QTableWidgetItem(tag)
-            item_score.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-
-            color = QColor(GREEN) if score == 100 else QColor(YELLOW)
-            item_score.setForeground(color)
-
-            table.setItem(row, 0, item_a)
-            table.setItem(row, 1, item_b)
-            table.setItem(row, 2, item_score)
+            table.setItem(row, 0, QTableWidgetItem(a.title))
+            table.setItem(row, 1, QTableWidgetItem(b.title))
+            table.setCellWidget(row, 2, ScorePill(score))
+            table.setRowHeight(row, 44)
 
     def _save_json(self, data: dict):
         output = {
@@ -405,8 +859,7 @@ class AkimboWindow(QMainWindow):
                 for a, b, s in data["epic_wish_in_steam"]
             ],
         }
-        path = self.config.output.json_out
-        with open(path, "w") as f:
+        with open(self.config.output.json_out, "w") as f:
             json.dump(output, f, indent=2)
 
 
