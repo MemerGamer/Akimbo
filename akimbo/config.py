@@ -36,6 +36,7 @@ class OutputConfig:
 @dataclass
 class UIConfig:
     mode: str = "cli"  # "cli" or "gui"
+    debug: bool = False  # when true, log progress/debug to console (including in GUI)
 
 @dataclass
 class CacheConfig:
@@ -81,6 +82,7 @@ def load_config(path: Path = CONFIG_PATH) -> AppConfig:
         ),
         ui=UIConfig(
             mode=ui_raw.get("mode", "cli"),
+            debug=ui_raw.get("debug", False),
         ),
         cache=CacheConfig(
             steam_applist_ttl_hours=cache_raw.get(

@@ -4,7 +4,7 @@
 import json
 
 from akimbo.config import load_config
-from akimbo.display import COLORS, print_summary
+from akimbo.display import COLORS, print_summary, set_log_context
 from akimbo.epic import get_owned_games as epic_owned
 from akimbo.epic import get_wishlist as epic_wishlist
 from akimbo.matcher import find_matches
@@ -19,6 +19,17 @@ def run_cli():
     """Run Akimbo in CLI mode."""
     config = load_config()
     c = COLORS
+
+    # ── Print Akimbo ASCII Art ──
+    print(f"""{c['bold']}
+    ▄▄     ▄▄           ██               ▄▄                 
+   ████    ██           ▀▀               ██                 
+   ████    ██ ▄██▀    ████     ████▄██▄  ██▄███▄    ▄████▄  
+  ██  ██   ██▄██        ██     ██ ██ ██  ██▀  ▀██  ██▀  ▀██ 
+  ██████   ██▀██▄       ██     ██ ██ ██  ██    ██  ██    ██ 
+ ▄██  ██▄  ██  ▀█▄   ▄▄▄██▄▄▄  ██ ██ ██  ███▄▄██▀  ▀██▄▄██▀ 
+ ▀▀    ▀▀  ▀▀   ▀▀▀  ▀▀▀▀▀▀▀▀  ▀▀ ▀▀ ▀▀  ▀▀ ▀▀▀      ▀▀▀▀   
+    {c['reset']}""")
 
     # ── Resolve Steam ID ──
     print(f"{c['bold']}Resolving Steam ID...{c['reset']}")
@@ -90,6 +101,7 @@ def run_cli():
 
 def main():
     config = load_config()
+    set_log_context(gui=(config.ui.mode == "gui"), debug=config.ui.debug)
 
     if config.ui.mode == "gui":
         from akimbo.gui import run_gui

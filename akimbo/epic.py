@@ -8,7 +8,7 @@ from typing import Any
 
 import requests
 
-from .display import COLORS
+from .display import COLORS, log_verbose
 from .models import Game
 
 
@@ -36,9 +36,7 @@ def get_owned_games() -> list[Game]:
         )
         sys.exit(1)
     except subprocess.CalledProcessError as e:
-        print(
-            f"{c['red']}ERROR running legendary:{c['reset']} {e.stderr}"
-        )
+        print(f"{c['red']}ERROR running legendary:{c['reset']} {e.stderr}")
         sys.exit(1)
 
     data = json.loads(result.stdout)
@@ -292,7 +290,7 @@ def get_wishlist(country: str = "US", locale: str = "en-US") -> list[Game]:
     token = _extract_access_token(auth)
 
     if not token:
-        print(
+        log_verbose(
             f"  {c['yellow']}NOTE:{c['reset']} No Epic auth token found. "
             f"Run `legendary auth` first. Skipping Epic wishlist.\n"
         )
@@ -310,17 +308,17 @@ def get_wishlist(country: str = "US", locale: str = "en-US") -> list[Game]:
     }
 
     def _log_epic(label: str, *parts: str) -> None:
-        """Print Epic API debug to stderr (no token)."""
+        """Print Epic API debug to stderr when debug is enabled."""
         for s in parts:
-            print(f"  [Epic API] {label}: {s}", file=sys.stderr)
+            log_verbose(f"  [Epic API] {label}: {s}", file=sys.stderr)
 
     def _post(
         payload: dict,
     ) -> tuple[dict | None, Exception | None, str | None]:
-        # op = payload.get("operationName", "?")
-        # vars_str = json.dumps(payload.get("variables", {}), sort_keys=True)
-        # has_ext = "extensions" in payload
-        # _log_epic("REQUEST", f"operationName={op} variables={vars_str} extensions={has_ext}")
+        op = payload.get("operationName", "?")
+        vars_str = json.dumps(payload.get("variables", {}), sort_keys=True)
+        has_ext = "extensions" in payload
+        _log_epic("REQUEST", f"operationName={op} variables={vars_str} extensions={has_ext}")
         last_err: Exception | None = None
         for endpoint in _GRAPHQL_ENDPOINTS:
             try:
@@ -332,12 +330,12 @@ def get_wishlist(country: str = "US", locale: str = "en-US") -> list[Game]:
                 )
                 try:
                     body = r.json()
-                    # body_str = json.dumps(body, indent=2)
+                    body_str = json.dumps(body, indent=2)
                 except Exception:
-                    # body_str = r.text or "(empty)"
+                    body_str = r.text or "(empty)"
                     body = None
-                # _log_epic("RESPONSE", f"url={endpoint} status={r.status_code}")
-                # _log_epic("BODY", body_str[:4000] + ("…" if len(body_str) > 4000 else ""))
+                _log_epic("RESPONSE", f"url={endpoint} status={r.status_code}")
+                _log_epic("BODY", body_str[:4000] + ("…" if len(body_str) > 4000 else ""))
                 if r.status_code == 404:
                     continue
                 r.raise_for_status()
@@ -410,14 +408,14 @@ def get_wishlist(country: str = "US", locale: str = "en-US") -> list[Game]:
                         err_msg = f"{err_msg} — {body}"
                 except Exception:
                     pass
-            print(
+            log_verbose(
                 f"  {c['yellow']}NOTE:{c['reset']} Could not fetch "
                 f"Epic wishlist: {err_msg}. Skipping.\n"
             )
             return []
         if isinstance(data.get("errors"), list) and data["errors"]:
             msg = data["errors"][0].get("message", "Unknown GraphQL error")
-            print(
+            log_verbose(
                 f"  {c['yellow']}NOTE:{c['reset']} Epic wishlist GraphQL error "
                 f"from {used_endpoint}: {msg}. Skipping.\n"
             )
@@ -441,13 +439,13 @@ def get_wishlist(country: str = "US", locale: str = "en-US") -> list[Game]:
             out.append(Game(title=title, source="epic", app_id=str(offer_id)))
 
     if not out:
-        print(
+        log_verbose(
             f"  {c['yellow']}NOTE:{c['reset']} Epic wishlist is empty or the API returned no items. "
             "Epic only exposes on-sale/release-cycle items via GraphQL.\n"
         )
-    # else:
-    #     print(f"  {c['green']}Epic wishlist ({len(out)}):{c['reset']}")
-    #     for g in out:
-    #         print(f"    · {g.title}")
-    #     print()
+    else:
+        log_verbose(f"  {c['green']}Epic wishlist ({len(out)}):{c['reset']}")
+        for g in out:
+            log_verbose(f"    · {g.title}")
+        log_verbose()
     return out

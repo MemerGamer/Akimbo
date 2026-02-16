@@ -1,7 +1,7 @@
 [steam]
 # Your Steam Web API key — get one at https://steamcommunity.com/dev/apikey
 api_key = ""
-# Your 64-bit Steam ID or vanity URL name (e.g. "your-steam-id" or "76561198274249454")
+# Your 64-bit Steam ID or vanity URL name (e.g. "your-steam-id" or "76342736118770791")
 steam_id = ""
 
 [matching]
@@ -15,6 +15,8 @@ json_out = "results.json"
 [ui]
 # "cli" or "gui" (gui requires PyQt6)
 mode = "cli"
+# When true, log progress and debug messages to console (including in GUI)
+debug = false
 
 [cache]
 # How long to keep the Steam app name database cached, in hours

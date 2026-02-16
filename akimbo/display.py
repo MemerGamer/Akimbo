@@ -2,6 +2,22 @@
 
 from .models import Game
 
+# Logging context: set from main() so steam/epic can avoid console spam in GUI
+_log_debug = False
+
+
+def set_log_context(*, gui: bool, debug: bool) -> None:
+    """Set whether we're in GUI mode and whether to log verbose/debug messages."""
+    global _log_debug
+    _log_debug = debug
+
+
+def log_verbose(*args, **kwargs) -> None:
+    """Print only when config.ui.debug is true (progress, cache, etc.)."""
+    if _log_debug:
+        print(*args, **kwargs)
+
+
 COLORS = {
     "cyan": "\033[96m",
     "green": "\033[92m",

@@ -6,7 +6,7 @@ import time
 import json as _json
 import requests
 
-from .display import COLORS
+from .display import COLORS, log_verbose
 from .models import Game
 
 _CACHE_DIR = Path.home() / ".cache" / "akimbo"
@@ -34,7 +34,7 @@ def resolve_steam_id(api_key: str, steam_id_or_vanity: str) -> str:
 
     if data.get("success") == 1:
         steam_id = data["steamid"]
-        print(f"  Resolved vanity URL '{steam_id_or_vanity}' → {steam_id}")
+        log_verbose(f"  Resolved vanity URL '{steam_id_or_vanity}' → {steam_id}")
         return steam_id
 
     c = COLORS
@@ -76,7 +76,7 @@ def get_owned_games(api_key: str, steam_id: str) -> list[Game]:
     games = data.get("games", [])
 
     if not games:
-        print(
+        log_verbose(
             f"  {c['yellow']}WARNING:{c['reset']} No games returned. "
             f"Is your Steam profile & game details PUBLIC?"
         )
@@ -112,7 +112,7 @@ def _load_app_name_cache(
     if _CACHE_FILE.exists():
         age = time.time() - _CACHE_FILE.stat().st_mtime
         if age < cache_ttl_seconds:
-            print(
+            log_verbose(
                 f"  Loading Steam app names from cache "
                 f"(age: {int(age // 3600)}h {int((age % 3600) // 60)}m)..."
             )
@@ -120,16 +120,16 @@ def _load_app_name_cache(
                 with open(_CACHE_FILE, "r", encoding="utf-8") as f:
                     _app_name_cache = _json.load(f)
                 _app_name_cache_loaded_at = time.time()
-                print(f"  Loaded {len(_app_name_cache)} app names from cache.")
+                log_verbose(f"  Loaded {len(_app_name_cache)} app names from cache.")
                 return _app_name_cache
             except (_json.JSONDecodeError, OSError):
                 # corrupted / partial file -> fall through to fresh fetch
                 pass
         else:
-            print("  Steam app name cache expired, refreshing...")
+            log_verbose("  Steam app name cache expired, refreshing...")
 
     # 3) Fresh fetch from Steam
-    print("  Downloading Steam app name database...")
+    log_verbose("  Downloading Steam app name database...")
     all_apps: list[dict] = []
     last_appid = 0
     max_results = 50000
@@ -155,14 +155,14 @@ def _load_app_name_cache(
             if len(apps) < max_results:
                 break
         except requests.RequestException as e:
-            print(f"  {c['yellow']}WARNING:{c['reset']} Error loading app list: {e}")
+            log_verbose(f"  {c['yellow']}WARNING:{c['reset']} Error loading app list: {e}")
             break
 
     _app_name_cache = {
         str(app["appid"]): app["name"] for app in all_apps if app.get("name")
     }
     _app_name_cache_loaded_at = time.time()
-    print(f"  Loaded {len(_app_name_cache)} app names.")
+    log_verbose(f"  Loaded {len(_app_name_cache)} app names.")
 
     # 4) Atomic write (prevents partial JSON on crash)
     try:
@@ -172,7 +172,7 @@ def _load_app_name_cache(
             _json.dump(_app_name_cache, f)
         tmp.replace(_CACHE_FILE)
     except OSError as e:
-        print(f"  {c['yellow']}WARNING:{c['reset']} Could not write cache: {e}")
+        log_verbose(f"  {c['yellow']}WARNING:{c['reset']} Could not write cache: {e}")
 
     return _app_name_cache
 
@@ -198,7 +198,7 @@ def get_wishlist(
     r = requests.get(url, params=params, timeout=30)
 
     if r.status_code != 200:
-        print(
+        log_verbose(
             f"  {c['yellow']}WARNING:{c['reset']} Could not fetch "
             f"Steam wishlist (HTTP {r.status_code}). Is your profile public?"
         )
@@ -208,14 +208,14 @@ def get_wishlist(
     items = data.get("items", [])
 
     if not items:
-        print(
+        log_verbose(
             f"  {c['yellow']}NOTE:{c['reset']} Steam wishlist is "
             f"empty or profile is not public."
         )
         return []
 
     appids = [str(item["appid"]) for item in items]
-    print(f"  Resolving names for {len(appids)} wishlist items...")
+    log_verbose(f"  Resolving names for {len(appids)} wishlist items...")
     names = _resolve_app_names(api_key, appids, cache_ttl_seconds=cache_ttl_seconds)
 
     return [
