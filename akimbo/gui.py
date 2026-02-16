@@ -804,15 +804,16 @@ class AkimboWindow(QMainWindow):
         ):
             self.cards[key].set_value(len(data[key]))
 
+        # Same logic as CLI: Steam wish vs Epic library, Epic wish vs Steam library
         lists = [
             data["owned_dupes"],
-            data["steam_wish_in_epic"],
-            data["epic_wish_in_steam"],
+            data["steam_wish_in_epic"],   # Steam wishlist → already own on Epic
+            data["epic_wish_in_steam"],  # Epic wishlist → already own on Steam
         ]
         seg_labels = [
             "Duplicates",
-            "Steam Wish → Epic",
-            "Epic Wish → Steam",
+            "Steam Wishlist → Epic",
+            "Epic Wishlist → Steam",
         ]
 
         for i, (matches, base_label) in enumerate(zip(lists, seg_labels)):
