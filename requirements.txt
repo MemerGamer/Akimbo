@@ -1,3 +1,5 @@
 requests
 thefuzz[speedup]
 legendary-gl
+PyQt6
+tomli; python_version < "3.11"

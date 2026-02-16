@@ -1,0 +1,17 @@
+[steam]
+# Your Steam Web API key — get one at https://steamcommunity.com/dev/apikey
+api_key = ""
+# Your 64-bit Steam ID or vanity URL name (e.g. "your-steam-id" or "76561198274249454")
+steam_id = ""
+
+[matching]
+# Fuzzy match threshold 0–100 (higher = stricter, default 85)
+threshold = 85
+
+[output]
+# Write results to a JSON file (leave empty to skip)
+json_out = "results.json"
+
+[ui]
+# "cli" or "gui" (gui requires PyQt6)
+mode = "cli"
