@@ -22,27 +22,24 @@ def run_cli():
 
     # ── Resolve Steam ID ──
     print(f"{c['bold']}Resolving Steam ID...{c['reset']}")
-    steam_id = resolve_steam_id(
-        config.steam.api_key, config.steam.steam_id
-    )
+    steam_id = resolve_steam_id(config.steam.api_key, config.steam.steam_id)
 
     # ── Fetch ──
     print(f"{c['bold']}Fetching Steam owned games...{c['reset']}")
     s_owned = steam_owned_games(config.steam.api_key, steam_id)
 
     print(f"{c['bold']}Fetching Steam wishlist...{c['reset']}")
-    s_wish = steam_wishlist_games(config.steam.api_key, steam_id)
-
-    print(
-        f"{c['bold']}Fetching Epic owned games "
-        f"(via legendary)...{c['reset']}"
+    cache_ttl_seconds = config.cache.steam_applist_ttl_hours * 3600
+    s_wish = steam_wishlist_games(
+        config.steam.api_key,
+        steam_id,
+        cache_ttl_seconds,
     )
+
+    print(f"{c['bold']}Fetching Epic owned games (via legendary)...{c['reset']}")
     e_owned = epic_owned()
 
-    print(
-        f"{c['bold']}Fetching Epic wishlist "
-        f"(via legendary)...{c['reset']}"
-    )
+    print(f"{c['bold']}Fetching Epic wishlist (via legendary)...{c['reset']}")
     e_wish = epic_wishlist()
 
     # ── Match ──
@@ -88,10 +85,7 @@ def run_cli():
         }
         with open(config.output.json_out, "w") as f:
             json.dump(output, f, indent=2)
-        print(
-            f"\n{c['green']}Results written to "
-            f"{config.output.json_out}{c['reset']}"
-        )
+        print(f"\n{c['green']}Results written to {config.output.json_out}{c['reset']}")
 
 
 def main():

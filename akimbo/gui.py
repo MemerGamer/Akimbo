@@ -147,15 +147,18 @@ class FetchWorker(QThread):
             cfg = self.config
 
             self.progress.emit("Resolving Steam ID...")
-            steam_id = resolve_steam_id(
-                cfg.steam.api_key, cfg.steam.steam_id
-            )
+            steam_id = resolve_steam_id(cfg.steam.api_key, cfg.steam.steam_id)
 
             self.progress.emit("Fetching Steam owned games...")
             s_owned = steam_owned_games(cfg.steam.api_key, steam_id)
 
             self.progress.emit("Fetching Steam wishlist...")
-            s_wish = steam_wishlist_games(cfg.steam.api_key, steam_id)
+            cache_ttl_seconds = cfg.cache.steam_applist_ttl_hours * 3600
+            s_wish = steam_wishlist_games(
+                cfg.steam.api_key,
+                steam_id,
+                cache_ttl_seconds,
+            )
 
             self.progress.emit("Fetching Epic owned games...")
             e_owned = epic_owned()
@@ -233,9 +236,7 @@ class AkimboWindow(QMainWindow):
         layout.addWidget(self.progress_bar)
 
         self.status_label = QLabel("")
-        self.status_label.setStyleSheet(
-            f"color: {TEXT_DIM}; font-size: 12px;"
-        )
+        self.status_label.setStyleSheet(f"color: {TEXT_DIM}; font-size: 12px;")
         layout.addWidget(self.status_label)
 
         # ── Stats row ──
@@ -254,29 +255,17 @@ class AkimboWindow(QMainWindow):
 
         # ── Tabs ──
         self.tabs = QTabWidget()
-        self.table_dupes = self._make_table(
-            ["Steam Title", "Epic Title", "Match"]
-        )
-        self.table_sw_epic = self._make_table(
-            ["Wishlist Title", "Epic Title", "Match"]
-        )
+        self.table_dupes = self._make_table(["Steam Title", "Epic Title", "Match"])
+        self.table_sw_epic = self._make_table(["Wishlist Title", "Epic Title", "Match"])
         self.table_ew_steam = self._make_table(
             ["Wishlist Title", "Steam Title", "Match"]
         )
-        self.tabs.addTab(
-            self.table_dupes, "🔁  Owned Duplicates"
-        )
-        self.tabs.addTab(
-            self.table_sw_epic, "📋  Steam Wishlist → Epic"
-        )
-        self.tabs.addTab(
-            self.table_ew_steam, "📋  Epic Wishlist → Steam"
-        )
+        self.tabs.addTab(self.table_dupes, "🔁  Owned Duplicates")
+        self.tabs.addTab(self.table_sw_epic, "📋  Steam Wishlist → Epic")
+        self.tabs.addTab(self.table_ew_steam, "📋  Epic Wishlist → Steam")
         layout.addWidget(self.tabs)
 
-    def _make_stat_card(
-        self, label: str, value: str
-    ) -> dict:
+    def _make_stat_card(self, label: str, value: str) -> dict:
         widget = QWidget()
         widget.setStyleSheet(
             f"background-color: {DARK_SURFACE}; "
@@ -292,8 +281,7 @@ class AkimboWindow(QMainWindow):
 
         val = QLabel(value)
         val.setStyleSheet(
-            f"color: {ACCENT}; font-size: 24px; "
-            f"font-weight: bold; border: none;"
+            f"color: {ACCENT}; font-size: 24px; font-weight: bold; border: none;"
         )
         val.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -305,19 +293,13 @@ class AkimboWindow(QMainWindow):
         table = QTableWidget(0, len(headers))
         table.setHorizontalHeaderLabels(headers)
         table.setAlternatingRowColors(True)
-        table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-        table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         table.verticalHeader().setVisible(False)
 
         header = table.horizontalHeader()
         for i in range(len(headers) - 1):
-            header.setSectionResizeMode(
-                i, QHeaderView.ResizeMode.Stretch
-            )
+            header.setSectionResizeMode(i, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(
             len(headers) - 1,
             QHeaderView.ResizeMode.ResizeToContents,
@@ -342,31 +324,19 @@ class AkimboWindow(QMainWindow):
         self.progress_bar.setVisible(False)
         self.scan_btn.setEnabled(True)
         self.status_label.setText(f"❌ Error: {msg}")
-        self.status_label.setStyleSheet(
-            f"color: {RED}; font-size: 12px;"
-        )
+        self.status_label.setStyleSheet(f"color: {RED}; font-size: 12px;")
 
     def _on_finished(self, data: dict):
         self.progress_bar.setVisible(False)
         self.scan_btn.setEnabled(True)
         self.status_label.setText("✅ Scan complete!")
-        self.status_label.setStyleSheet(
-            f"color: {GREEN}; font-size: 12px;"
-        )
+        self.status_label.setStyleSheet(f"color: {GREEN}; font-size: 12px;")
 
         # Update stats
-        self.stat_labels["steam_owned"].setText(
-            str(len(data["steam_owned"]))
-        )
-        self.stat_labels["epic_owned"].setText(
-            str(len(data["epic_owned"]))
-        )
-        self.stat_labels["steam_wish"].setText(
-            str(len(data["steam_wish"]))
-        )
-        self.stat_labels["epic_wish"].setText(
-            str(len(data["epic_wish"]))
-        )
+        self.stat_labels["steam_owned"].setText(str(len(data["steam_owned"])))
+        self.stat_labels["epic_owned"].setText(str(len(data["epic_owned"])))
+        self.stat_labels["steam_wish"].setText(str(len(data["steam_wish"])))
+        self.stat_labels["epic_wish"].setText(str(len(data["epic_wish"])))
 
         # Update tab labels with counts
         self.tabs.setTabText(
@@ -375,23 +345,17 @@ class AkimboWindow(QMainWindow):
         )
         self.tabs.setTabText(
             1,
-            f"📋  Steam Wishlist → Epic "
-            f"({len(data['steam_wish_in_epic'])})",
+            f"📋  Steam Wishlist → Epic ({len(data['steam_wish_in_epic'])})",
         )
         self.tabs.setTabText(
             2,
-            f"📋  Epic Wishlist → Steam "
-            f"({len(data['epic_wish_in_steam'])})",
+            f"📋  Epic Wishlist → Steam ({len(data['epic_wish_in_steam'])})",
         )
 
         # Populate tables
         self._fill_table(self.table_dupes, data["owned_dupes"])
-        self._fill_table(
-            self.table_sw_epic, data["steam_wish_in_epic"]
-        )
-        self._fill_table(
-            self.table_ew_steam, data["epic_wish_in_steam"]
-        )
+        self._fill_table(self.table_sw_epic, data["steam_wish_in_epic"])
+        self._fill_table(self.table_ew_steam, data["epic_wish_in_steam"])
 
         # Save JSON if configured
         if self.config.output.json_out:
@@ -409,13 +373,9 @@ class AkimboWindow(QMainWindow):
 
             tag = "exact" if score == 100 else f"fuzzy {score}%"
             item_score = QTableWidgetItem(tag)
-            item_score.setTextAlignment(
-                Qt.AlignmentFlag.AlignCenter
-            )
+            item_score.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
-            color = (
-                QColor(GREEN) if score == 100 else QColor(YELLOW)
-            )
+            color = QColor(GREEN) if score == 100 else QColor(YELLOW)
             item_score.setForeground(color)
 
             table.setItem(row, 0, item_a)

@@ -37,6 +37,10 @@ class OutputConfig:
 class UIConfig:
     mode: str = "cli"  # "cli" or "gui"
 
+@dataclass
+class CacheConfig:
+    steam_applist_ttl_hours: int = 24
+
 
 @dataclass
 class AppConfig:
@@ -44,7 +48,7 @@ class AppConfig:
     matching: MatchingConfig = field(default_factory=MatchingConfig)
     output: OutputConfig = field(default_factory=OutputConfig)
     ui: UIConfig = field(default_factory=UIConfig)
-
+    cache: CacheConfig = field(default_factory=CacheConfig)
 
 def load_config(path: Path = CONFIG_PATH) -> AppConfig:
     """Load config from TOML file, falling back to defaults."""
@@ -62,7 +66,8 @@ def load_config(path: Path = CONFIG_PATH) -> AppConfig:
     matching_raw = raw.get("matching", {})
     output_raw = raw.get("output", {})
     ui_raw = raw.get("ui", {})
-
+    cache_raw = raw.get("cache", {})
+    
     config = AppConfig(
         steam=SteamConfig(
             api_key=steam_raw.get("api_key", ""),
@@ -76,6 +81,11 @@ def load_config(path: Path = CONFIG_PATH) -> AppConfig:
         ),
         ui=UIConfig(
             mode=ui_raw.get("mode", "cli"),
+        ),
+        cache=CacheConfig(
+            steam_applist_ttl_hours=cache_raw.get(
+                "steam_applist_ttl_hours", 24
+            ),
         ),
     )
 

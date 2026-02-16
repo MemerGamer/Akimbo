@@ -1,13 +1,20 @@
 """Steam API integration."""
 
+from pathlib import Path
 import sys
-
+import time
+import json as _json
 import requests
 
 from .display import COLORS
 from .models import Game
 
+_CACHE_DIR = Path.home() / ".cache" / "akimbo"
+_CACHE_FILE = _CACHE_DIR / "steam_applist.json"
+
+
 _app_name_cache: dict[str, str] = {}
+_app_name_cache_loaded_at: float | None = None
 
 
 def resolve_steam_id(api_key: str, steam_id_or_vanity: str) -> str:
@@ -27,9 +34,7 @@ def resolve_steam_id(api_key: str, steam_id_or_vanity: str) -> str:
 
     if data.get("success") == 1:
         steam_id = data["steamid"]
-        print(
-            f"  Resolved vanity URL '{steam_id_or_vanity}' → {steam_id}"
-        )
+        print(f"  Resolved vanity URL '{steam_id_or_vanity}' → {steam_id}")
         return steam_id
 
     c = COLORS
@@ -77,30 +82,60 @@ def get_owned_games(api_key: str, steam_id: str) -> list[Game]:
         )
 
     return [
-        Game(title=g["name"], source="steam", app_id=str(g["appid"]))
-        for g in games
+        Game(title=g["name"], source="steam", app_id=str(g["appid"])) for g in games
     ]
 
 
-def _load_app_name_cache(api_key: str) -> dict[str, str]:
+def _load_app_name_cache(
+    api_key: str,
+    cache_ttl_seconds: int = 86400,
+) -> dict[str, str]:
     """
     Fetch the full Steam app list via IStoreService/GetAppList/v1/.
-    Paginated; requires API key.
+    Caches to disk; invalidates after `cache_ttl_seconds`.
+    Also enforces TTL for the in-memory cache (important for GUI runs).
     """
-    global _app_name_cache
-    if _app_name_cache:
-        return _app_name_cache
-
+    global _app_name_cache, _app_name_cache_loaded_at
     c = COLORS
-    print("  Loading Steam app name database...")
+
+    # 1) In-memory TTL check
+    if _app_name_cache and _app_name_cache_loaded_at is not None:
+        age = time.time() - _app_name_cache_loaded_at
+        if age < cache_ttl_seconds:
+            return _app_name_cache
+
+        # Expired -> drop it so we reload from disk/API
+        _app_name_cache = {}
+        _app_name_cache_loaded_at = None
+
+    # 2) Disk cache TTL check
+    if _CACHE_FILE.exists():
+        age = time.time() - _CACHE_FILE.stat().st_mtime
+        if age < cache_ttl_seconds:
+            print(
+                f"  Loading Steam app names from cache "
+                f"(age: {int(age // 3600)}h {int((age % 3600) // 60)}m)..."
+            )
+            try:
+                with open(_CACHE_FILE, "r", encoding="utf-8") as f:
+                    _app_name_cache = _json.load(f)
+                _app_name_cache_loaded_at = time.time()
+                print(f"  Loaded {len(_app_name_cache)} app names from cache.")
+                return _app_name_cache
+            except (_json.JSONDecodeError, OSError):
+                # corrupted / partial file -> fall through to fresh fetch
+                pass
+        else:
+            print("  Steam app name cache expired, refreshing...")
+
+    # 3) Fresh fetch from Steam
+    print("  Downloading Steam app name database...")
     all_apps: list[dict] = []
     last_appid = 0
     max_results = 50000
 
     while True:
-        url = (
-            "https://api.steampowered.com/IStoreService/GetAppList/v1/"
-        )
+        url = "https://api.steampowered.com/IStoreService/GetAppList/v1/"
         params = {
             "key": api_key,
             "max_results": max_results,
@@ -113,48 +148,59 @@ def _load_app_name_cache(api_key: str) -> dict[str, str]:
             apps = data.get("apps", [])
             if not apps:
                 break
+
             all_apps.extend(apps)
             last_appid = apps[-1]["appid"]
+
             if len(apps) < max_results:
                 break
         except requests.RequestException as e:
-            print(
-                f"  {c['yellow']}WARNING:{c['reset']} "
-                f"Error loading app list: {e}"
-            )
+            print(f"  {c['yellow']}WARNING:{c['reset']} Error loading app list: {e}")
             break
 
     _app_name_cache = {
-        str(app["appid"]): app["name"]
-        for app in all_apps
-        if app.get("name")
+        str(app["appid"]): app["name"] for app in all_apps if app.get("name")
     }
+    _app_name_cache_loaded_at = time.time()
     print(f"  Loaded {len(_app_name_cache)} app names.")
+
+    # 4) Atomic write (prevents partial JSON on crash)
+    try:
+        _CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = _CACHE_FILE.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            _json.dump(_app_name_cache, f)
+        tmp.replace(_CACHE_FILE)
+    except OSError as e:
+        print(f"  {c['yellow']}WARNING:{c['reset']} Could not write cache: {e}")
+
     return _app_name_cache
 
 
 def _resolve_app_names(
-    api_key: str, appids: list[str]
+    api_key: str,
+    appids: list[str],
+    cache_ttl_seconds: int,
 ) -> dict[str, str]:
-    """Resolve Steam app IDs to names via the cached full app list."""
-    cache = _load_app_name_cache(api_key)
+    cache = _load_app_name_cache(api_key, cache_ttl_seconds=cache_ttl_seconds)
     return {appid: cache.get(appid, f"App {appid}") for appid in appids}
 
 
-def get_wishlist(api_key: str, steam_id: str) -> list[Game]:
+def get_wishlist(
+    api_key: str,
+    steam_id: str,
+    cache_ttl_seconds: int = 86400,
+) -> list[Game]:
     """Fetch Steam wishlist via IWishlistService."""
     c = COLORS
-    url = (
-        "https://api.steampowered.com/IWishlistService/GetWishlist/v1/"
-    )
+    url = "https://api.steampowered.com/IWishlistService/GetWishlist/v1/"
     params = {"key": api_key, "steamid": steam_id}
-    r = requests.get(url, params=params)
+    r = requests.get(url, params=params, timeout=30)
 
     if r.status_code != 200:
         print(
             f"  {c['yellow']}WARNING:{c['reset']} Could not fetch "
-            f"Steam wishlist (HTTP {r.status_code}). "
-            f"Is your profile public?"
+            f"Steam wishlist (HTTP {r.status_code}). Is your profile public?"
         )
         return []
 
@@ -170,13 +216,11 @@ def get_wishlist(api_key: str, steam_id: str) -> list[Game]:
 
     appids = [str(item["appid"]) for item in items]
     print(f"  Resolving names for {len(appids)} wishlist items...")
-    names = _resolve_app_names(api_key, appids)
+    names = _resolve_app_names(api_key, appids, cache_ttl_seconds=cache_ttl_seconds)
 
     return [
         Game(
-            title=names.get(
-                str(item["appid"]), f"App {item['appid']}"
-            ),
+            title=names.get(str(item["appid"]), f"App {item['appid']}"),
             source="steam",
             app_id=str(item["appid"]),
         )

@@ -15,3 +15,7 @@ json_out = "results.json"
 [ui]
 # "cli" or "gui" (gui requires PyQt6)
 mode = "cli"
+
+[cache]
+# How long to keep the Steam app name database cached, in hours
+steam_applist_ttl_hours = 24 # 24 hours
